@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, ReactNode 
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceFingerprint, getDeviceName } from "@/lib/deviceFingerprint";
+import { initIAP, loginIAP, logoutIAP, getIAPSubscriptionStatus, isIAPPlatform } from "@/lib/iap";
 
 interface Profile {
   id: string;
@@ -77,6 +78,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const checkSubscription = useCallback(async () => {
     try {
+      // On iOS, also poll RevenueCat for the latest IAP state so the UI updates
+      // immediately after a purchase (the webhook → DB path can lag by a second or two).
+      if (isIAPPlatform() && user) {
+        try {
+          const iap = await getIAPSubscriptionStatus();
+          if (iap.isActive) {
+            await supabase.from("profiles").update({
+              is_subscribed: true,
+              subscription_period_end: iap.expiresAt,
+            }).eq("id", user.id);
+          }
+        } catch (e) {
+          console.warn("[AuthContext] IAP status check failed:", e);
+        }
+      }
       const { data, error } = await supabase.functions.invoke("check-subscription");
       if (error) throw error;
       // The edge function updates the profile in DB; refresh local state
@@ -113,12 +129,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   useEffect(() => {
+    // Initialize RevenueCat once on mount (no-op off iOS).
+    initIAP().catch((e) => console.warn("[AuthContext] initIAP failed:", e));
+
     const { data: { subscription: authSub } } = supabase.auth.onAuthStateChange(
       (_event, newSession) => {
         setSession(newSession);
         setUser(newSession?.user ?? null);
         if (newSession?.user) {
-          fetchProfileData(newSession.user.id).then(() => {
+          const userId = newSession.user.id;
+          loginIAP(userId).catch(() => { /* off-iOS or not configured */ });
+          fetchProfileData(userId).then(() => {
             setLoading(false);
           }).catch(() => {
             setLoading(false);
@@ -130,6 +151,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           }, 500);
           setTimeout(() => runDeviceValidation(), 800);
         } else {
+          logoutIAP().catch(() => { /* ignore */ });
           setProfile(null);
           setRole(null);
           setDeviceBlocked(false);
@@ -143,6 +165,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setSession(currentSession);
       setUser(currentSession?.user ?? null);
       if (currentSession?.user) {
+        loginIAP(currentSession.user.id).catch(() => { /* off-iOS or not configured */ });
         fetchProfileData(currentSession.user.id).finally(() => setLoading(false));
         supabase.functions.invoke("check-subscription").then(() => {
           if (currentSession?.user) fetchProfileData(currentSession.user.id);

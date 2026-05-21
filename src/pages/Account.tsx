@@ -6,6 +6,7 @@ import Footer from "@/components/Footer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { openExternal } from "@/lib/openExternal";
+import { isIAPPlatform } from "@/lib/iap";
 import {
   User, CreditCard, Clock, Bookmark, Monitor, Bell,
   Shield, LogOut, Edit, Play, Star, Check, AlertCircle,
@@ -580,10 +581,16 @@ const SubscriptionTab = ({ stripeSubscription, checkSubscription }: { stripeSubs
   const [refreshing, setRefreshing] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const navigate = useNavigate();
 
   const isActive = stripeSubscription.subscribed;
 
   const handlePortal = async () => {
+    if (isIAPPlatform()) {
+      // iOS subscriptions are managed in Apple's account settings.
+      await openExternal("https://apps.apple.com/account/subscriptions");
+      return;
+    }
     setPortalLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("customer-portal");
@@ -596,6 +603,7 @@ const SubscriptionTab = ({ stripeSubscription, checkSubscription }: { stripeSubs
   };
 
   const handleCheckout = async () => {
+    if (isIAPPlatform()) { navigate("/plans"); return; }
     setCheckoutLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("create-checkout", {
@@ -884,13 +892,20 @@ const PaymentMethodsTab = () => {
           </Card>
         )}
 
-        <p className="text-xs text-muted-foreground text-center pt-2">
-          Payment management is handled securely via{" "}
-          <button onClick={async () => {
-            const { data } = await supabase.functions.invoke("customer-portal");
-            if (data?.url) await openExternal(data.url);
-          }} className="text-gold hover:underline">Stripe Billing Portal</button>
-        </p>
+        {!isIAPPlatform() && (
+          <p className="text-xs text-muted-foreground text-center pt-2">
+            Payment management is handled securely via{" "}
+            <button onClick={async () => {
+              const { data } = await supabase.functions.invoke("customer-portal");
+              if (data?.url) await openExternal(data.url);
+            }} className="text-gold hover:underline">Stripe Billing Portal</button>
+          </p>
+        )}
+        {isIAPPlatform() && (
+          <p className="text-xs text-muted-foreground text-center pt-2">
+            Subscriptions purchased in the app are managed in Settings → Apple ID → Subscriptions.
+          </p>
+        )}
       </div>
 
       <ConfirmModal

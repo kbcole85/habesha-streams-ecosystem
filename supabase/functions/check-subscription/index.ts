@@ -58,6 +58,26 @@ serve(async (req) => {
       }
     }
 
+    // IAP (Apple in-app purchase via RevenueCat) — the webhook owns this row.
+    // We just trust what's in the DB; never overwrite it from Stripe.
+    if (testCodeAccess?.stripe_subscription_id?.startsWith("revenuecat:")) {
+      const endDate = testCodeAccess.current_period_end ? new Date(testCodeAccess.current_period_end) : null;
+      const active = endDate ? endDate > new Date() : true;
+      logStep("Active IAP subscription, skipping Stripe", { until: endDate?.toISOString(), active });
+      // Ensure profile reflects current state without clobbering the period_end the webhook wrote.
+      await supabase.from("profiles").update({
+        is_subscribed: active,
+      }).eq("id", user.id);
+      return new Response(JSON.stringify({
+        subscribed: active,
+        subscription_end: endDate?.toISOString() ?? null,
+        source: "iap",
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
     const customers = await stripe.customers.list({ email: user.email, limit: 1 });
 

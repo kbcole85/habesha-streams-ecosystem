@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 import { openExternal } from "@/lib/openExternal";
+import { isIAPPlatform } from "@/lib/iap";
 
 // The PPV price created in Stripe ($7.99 one-time)
 const PPV_PRICE_ID = "price_1T2VfO3FkY3jsYkVTAefEwLo";
@@ -47,6 +48,25 @@ const PPVCheckoutButton = ({ eventTitle, videoId, variant = "card", className = 
     }
     setLoading(false);
   };
+
+  // iOS — PPV purchases aren't available through Apple IAP yet.
+  // Hide the card variant entirely; show an info-only banner on Watch (no payment CTA).
+  if (isIAPPlatform()) {
+    if (variant === "banner") {
+      return (
+        <div className={`flex flex-col items-center gap-3 ${className}`}>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Lock className="w-3 h-3 text-gold" />
+            <span>Premium live event</span>
+          </div>
+          <p className="text-xs text-muted-foreground max-w-xs text-center">
+            Pay-per-view events for this title aren't available in this app version. Check back soon.
+          </p>
+        </div>
+      );
+    }
+    return null;
+  }
 
   if (variant === "banner") {
     return (

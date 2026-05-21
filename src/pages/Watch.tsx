@@ -12,6 +12,7 @@ import PPVCheckoutButton from "@/components/PPVCheckoutButton";
 import VideoPlayer, { type SubtitleTrack } from "@/components/VideoPlayer";
 import { useScreenProtection } from "@/hooks/useScreenProtection";
 import { openExternal } from "@/lib/openExternal";
+import { isIAPPlatform } from "@/lib/iap";
 
 /* ──────────────── Paywall Overlay ──────────────── */
 
@@ -22,6 +23,7 @@ const PaywallOverlay = ({ isPastDue, contentTitle }: { isPastDue: boolean; conte
 
   const handleCheckout = async () => {
     if (!user) { navigate("/auth", { state: { from: location.pathname } }); return; }
+    if (isIAPPlatform()) { navigate("/plans"); return; }
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("create-checkout");
@@ -34,6 +36,7 @@ const PaywallOverlay = ({ isPastDue, contentTitle }: { isPastDue: boolean; conte
   };
 
   const handleManageBilling = async () => {
+    if (isIAPPlatform()) { navigate("/plans"); return; }
     try {
       const { data, error } = await supabase.functions.invoke("customer-portal");
       if (error) throw error;

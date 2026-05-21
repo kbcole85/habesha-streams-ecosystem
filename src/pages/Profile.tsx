@@ -12,6 +12,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate, Link } from "react-router-dom";
 import { openExternal } from "@/lib/openExternal";
+import { isIAPPlatform } from "@/lib/iap";
 import thumb1 from "@/assets/thumb-1.jpg";
 import thumb2 from "@/assets/thumb-2.jpg";
 import thumb3 from "@/assets/thumb-3.jpg";
@@ -64,6 +65,10 @@ const SubscriptionTab = ({
   const [refreshing, setRefreshing] = useState(false);
 
   const handlePortal = async () => {
+    if (isIAPPlatform()) {
+      await openExternal("https://apps.apple.com/account/subscriptions");
+      return;
+    }
     setPortalLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("customer-portal");

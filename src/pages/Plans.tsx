@@ -1,20 +1,29 @@
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { Check, Star, Shield, ArrowRight, Loader2, RefreshCw, Settings, Sparkles } from "lucide-react";
+import { Check, Star, Shield, ArrowRight, Loader2, RefreshCw, Settings, Sparkles, RotateCcw } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { openExternal } from "@/lib/openExternal";
+import { isIAPPlatform, purchaseMonthly, restorePurchases, isUserCancelledError } from "@/lib/iap";
 
-const faqs = [
+const stripeFaqs = [
   { q: "Can I cancel anytime?", a: "Yes. Cancel any time from your account settings or via the Stripe billing portal. No cancellation fees, ever." },
   { q: "What payment methods are accepted?", a: "We accept Visa, Mastercard, AMEX, PayPal, Apple Pay, Google Pay, and more via Stripe." },
   { q: "How does billing work?", a: "You are charged $5/month starting immediately. No trial period — instant access to all content." },
   { q: "Can I watch on multiple devices?", a: "Yes, you can stream on up to 5 devices simultaneously." },
   { q: "Is PPV content included in subscriptions?", a: "PPV content is separate and requires individual purchase. Anyone can buy PPV events." },
   { q: "What regions are available?", a: "Habesha Streams is available globally. Stripe supports 135+ currencies." },
+];
+
+const iapFaqs = [
+  { q: "Can I cancel anytime?", a: "Yes. Cancel any time in Settings → Apple ID → Subscriptions. No cancellation fees, ever." },
+  { q: "How does billing work?", a: "You are charged $4.99/month through your Apple ID. Billing renews automatically every month until cancelled." },
+  { q: "Can I watch on multiple devices?", a: "Yes, you can stream on up to 5 devices simultaneously. Your subscription works on any device signed in with the same account." },
+  { q: "How do I restore a purchase on a new device?", a: "Sign in with the same account, open the Plans screen and tap 'Restore Purchases'." },
+  { q: "What regions are available?", a: "Habesha Streams is available globally. Pricing is shown in your local currency in the App Store." },
 ];
 
 const features = [
@@ -32,10 +41,14 @@ const Plans = () => {
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
+  const [restoreLoading, setRestoreLoading] = useState(false);
 
   const { user, isSubscribed, subscriptionEnd, checkSubscription } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const onIAP = isIAPPlatform();
+  const priceLabel = onIAP ? "$4.99" : "$5";
+  const faqs = onIAP ? iapFaqs : stripeFaqs;
 
   useEffect(() => {
     if (searchParams.get("success") === "true") {
@@ -60,11 +73,29 @@ const Plans = () => {
     }
     setCheckoutLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("create-checkout");
-      if (error) throw error;
-      if (data?.url) await openExternal(data.url);
+      if (onIAP) {
+        // iOS — Apple's native In-App Purchase sheet (Apple takes 15-30% commission).
+        const { isActive } = await purchaseMonthly();
+        if (isActive) {
+          toast({ title: "🎉 Subscription activated!", description: "Welcome to Habesha Streams. Enjoy unlimited streaming!" });
+          // Poll a few times so the RevenueCat → webhook → DB update lands in profiles.
+          let attempts = 0;
+          const poll = setInterval(async () => {
+            await checkSubscription();
+            attempts++;
+            if (attempts >= 6) clearInterval(poll);
+          }, 2500);
+        }
+      } else {
+        // Web + Android — Stripe checkout opens in an external browser.
+        const { data, error } = await supabase.functions.invoke("create-checkout");
+        if (error) throw error;
+        if (data?.url) await openExternal(data.url);
+      }
     } catch (err) {
-      toast({ title: "Checkout failed", description: String(err), variant: "destructive" });
+      if (!isUserCancelledError(err)) {
+        toast({ title: "Checkout failed", description: String(err instanceof Error ? err.message : err), variant: "destructive" });
+      }
     }
     setCheckoutLoading(false);
   };
@@ -72,13 +103,35 @@ const Plans = () => {
   const handleManageBilling = async () => {
     setPortalLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("customer-portal");
-      if (error) throw error;
-      if (data?.url) await openExternal(data.url);
+      if (onIAP) {
+        // iOS — Apple subscriptions are managed in Settings → Apple ID → Subscriptions.
+        // Deep-link to it; if the link fails (rare), users can find it manually.
+        await openExternal("https://apps.apple.com/account/subscriptions");
+      } else {
+        const { data, error } = await supabase.functions.invoke("customer-portal");
+        if (error) throw error;
+        if (data?.url) await openExternal(data.url);
+      }
     } catch (err) {
-      toast({ title: "Billing portal failed", description: String(err), variant: "destructive" });
+      toast({ title: "Billing portal failed", description: String(err instanceof Error ? err.message : err), variant: "destructive" });
     }
     setPortalLoading(false);
+  };
+
+  const handleRestore = async () => {
+    setRestoreLoading(true);
+    try {
+      const { isActive } = await restorePurchases();
+      if (isActive) {
+        toast({ title: "Purchase restored", description: "Your subscription has been restored." });
+        await checkSubscription();
+      } else {
+        toast({ title: "No active purchases found", description: "We couldn't find a subscription for this Apple ID.", variant: "destructive" });
+      }
+    } catch (err) {
+      toast({ title: "Restore failed", description: String(err instanceof Error ? err.message : err), variant: "destructive" });
+    }
+    setRestoreLoading(false);
   };
 
   return (
@@ -149,7 +202,7 @@ const Plans = () => {
           <p className="text-xs text-muted-foreground mb-6">Everything you need. One price.</p>
 
           <div className="flex items-end justify-center gap-1 mb-6">
-            <span className="cinzel text-5xl font-black text-foreground">$5</span>
+            <span className="cinzel text-5xl font-black text-foreground">{priceLabel}</span>
             <span className="text-muted-foreground text-sm mb-1">/month</span>
           </div>
 
@@ -184,8 +237,25 @@ const Plans = () => {
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <>
-                  Subscribe — $5/month
+                  Subscribe — {priceLabel}/month
                   <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          )}
+
+          {onIAP && (
+            <button
+              onClick={handleRestore}
+              disabled={restoreLoading}
+              className="mt-3 w-full py-2 text-xs font-medium text-muted-foreground hover:text-gold transition-colors flex items-center justify-center gap-1.5"
+            >
+              {restoreLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restore Purchases
                 </>
               )}
             </button>
@@ -195,7 +265,7 @@ const Plans = () => {
         {/* Trust badges */}
         <div className="mt-10 flex flex-wrap items-center justify-center gap-6 py-6 border-t border-gold/10">
           {[
-            { icon: Shield, text: "Secured by Stripe" },
+            { icon: Shield, text: onIAP ? "Secured by Apple" : "Secured by Stripe" },
             { icon: Star, text: "4.9/5 Rating" },
             { icon: Check, text: "Cancel Anytime" },
           ].map((badge, i) => (
