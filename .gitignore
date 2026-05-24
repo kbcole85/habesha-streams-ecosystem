@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# iOS / Xcode build output
+/build/
+
 # Android release signing — never commit
 *.jks
 *.keystore
