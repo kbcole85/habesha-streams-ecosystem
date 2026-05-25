@@ -67,7 +67,14 @@ export default function Live() {
 
     if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
 
-    if (Hls.isSupported()) {
+    // Prefer native HLS where supported (iOS Safari, iOS WKWebView) — AVPlayer is
+    // more reliable than hls.js's MSE path inside WKWebView.
+    const canPlayNativeHLS = video.canPlayType("application/vnd.apple.mpegurl") !== "";
+
+    if (canPlayNativeHLS) {
+      video.src = stream.playback_url;
+      video.play().catch(() => {});
+    } else if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
@@ -90,9 +97,6 @@ export default function Live() {
           hlsRef.current = null;
         }
       });
-    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = stream.playback_url;
-      video.play().catch(() => {});
     } else {
       setHlsError(true);
     }

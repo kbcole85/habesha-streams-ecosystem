@@ -2038,7 +2038,10 @@ const Account = () => {
       <Navbar />
 
       {/* Profile Header */}
-      <div className="pt-24 pb-0 px-6 md:px-12 bg-surface border-b border-gold/10">
+      <div
+        style={{ paddingTop: "calc(6rem + env(safe-area-inset-top))" }}
+        className="pb-0 px-6 md:px-12 bg-surface border-b border-gold/10"
+      >
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center gap-4 pb-6">
           <div className="relative flex-shrink-0">
             <div className="w-14 h-14 rounded-full gradient-gold flex items-center justify-center text-xl font-black text-primary-foreground cinzel">

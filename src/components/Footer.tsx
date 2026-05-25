@@ -11,7 +11,13 @@ const Footer = () => {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="relative border-t border-gold/10" style={{ backgroundColor: "#3E2723" }}>
+    <footer
+      className="relative border-t border-gold/10"
+      style={{
+        backgroundColor: "#3E2723",
+        paddingBottom: "env(safe-area-inset-bottom)",
+      }}
+    >
       {/* Gold top accent line */}
       <div className="h-0.5 gradient-gold" />
 

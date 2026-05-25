@@ -139,7 +139,10 @@ const Plans = () => {
       <Navbar />
 
       {/* Header */}
-      <div className="pt-28 pb-12 px-6 text-center relative overflow-hidden">
+      <div
+        style={{ paddingTop: "calc(7rem + env(safe-area-inset-top))" }}
+        className="pb-12 px-6 text-center relative overflow-hidden"
+      >
         <div className="absolute inset-0 habesha-pattern opacity-40" />
         <div className="relative z-10">
           <div className="flex items-center justify-center gap-2 mb-4">

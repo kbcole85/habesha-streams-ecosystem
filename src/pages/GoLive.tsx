@@ -296,7 +296,11 @@ export default function GoLive() {
   if (phase === "setup") {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center px-6">
-        <button onClick={() => navigate(-1)} className="absolute top-5 left-4 text-muted-foreground">
+        <button
+          onClick={() => navigate(-1)}
+          style={{ top: "calc(1.25rem + env(safe-area-inset-top))" }}
+          className="absolute left-4 text-muted-foreground"
+        >
           <X className="w-6 h-6" />
         </button>
         <div className="w-full max-w-sm space-y-6">
@@ -374,7 +378,10 @@ export default function GoLive() {
       />
 
       {/* Top bar */}
-      <div className="relative z-10 flex items-center justify-between p-4 pt-10">
+      <div
+        style={{ paddingTop: "calc(2.5rem + env(safe-area-inset-top))" }}
+        className="relative z-10 flex items-center justify-between p-4"
+      >
         <button
           onClick={handleCancel}
           className="w-9 h-9 rounded-full bg-black/50 flex items-center justify-center"
@@ -425,7 +432,10 @@ export default function GoLive() {
       <div className="flex-1" />
 
       {/* Bottom controls */}
-      <div className="relative z-10 pb-10 px-6">
+      <div
+        style={{ paddingBottom: "calc(2.5rem + env(safe-area-inset-bottom))" }}
+        className="relative z-10 px-6"
+      >
         {phase === "preview" && (
           <div className="flex flex-col items-center gap-4">
             {!isNative && (

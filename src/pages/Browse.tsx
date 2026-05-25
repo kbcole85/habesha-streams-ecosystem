@@ -44,7 +44,10 @@ const Browse = () => {
       <Navbar />
 
       {/* Page Header */}
-      <div className="pt-24 pb-6 px-6 md:px-12 border-b border-gold/10 bg-surface">
+      <div
+        style={{ paddingTop: "calc(6rem + env(safe-area-inset-top))" }}
+        className="pb-6 px-6 md:px-12 border-b border-gold/10 bg-surface"
+      >
         <div className="max-w-7xl mx-auto">
           <h1 className="cinzel text-3xl md:text-4xl font-bold text-foreground mb-1">Browse</h1>
           <p className="text-muted-foreground text-sm">

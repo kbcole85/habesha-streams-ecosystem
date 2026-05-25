@@ -24,7 +24,10 @@ const config: CapacitorConfig = {
     },
   },
   ios: {
-    contentInset: "always",
+    // Use CSS env(safe-area-inset-*) for safe-area padding instead of WKWebView's
+    // automatic top inset — gives full control over how the notch and home indicator
+    // interact with the design.
+    contentInset: "never",
   },
   android: {
     allowMixedContent: true,

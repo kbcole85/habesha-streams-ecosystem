@@ -134,8 +134,15 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
       }
 
       const isHLS = src.includes(".m3u8");
+      // Prefer native HLS when the browser supports it (iOS Safari, iOS WKWebView).
+      // hls.js claims to work via MediaSource on WKWebView but in practice fails mid-
+      // playback because MSE support is partial — native AVPlayer is rock-solid.
+      const canPlayNativeHLS = video.canPlayType("application/vnd.apple.mpegurl") !== "";
 
-      if (isHLS && Hls.isSupported()) {
+      if (isHLS && canPlayNativeHLS) {
+        video.src = src;
+        if (autoPlay) video.play().catch(() => {});
+      } else if (isHLS && Hls.isSupported()) {
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
@@ -171,9 +178,6 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
         });
 
         return () => { hls.destroy(); hlsRef.current = null; };
-      } else if (isHLS && video.canPlayType("application/vnd.apple.mpegurl")) {
-        video.src = src;
-        if (autoPlay) video.play().catch(() => {});
       } else {
         video.src = src;
         if (autoPlay) video.play().catch(() => {});
