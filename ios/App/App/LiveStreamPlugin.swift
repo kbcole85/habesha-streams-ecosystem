@@ -25,6 +25,16 @@ public class LiveStreamPlugin: CAPPlugin {
     private var savedWebViewBackground: UIColor?
     private var savedWebViewOpaque: Bool = true
 
+    /// publish() must wait until the RTMP connection reports connectSuccess.
+    /// We stash the requested stream key here and consume it from rtmpStatusHandler.
+    private var pendingStreamKey: String?
+
+    /// HaishinKit doesn't fire an "onNewBitrate" event the way pedroSG94 does on
+    /// Android, so we poll `stream.info.byteCount` once per second, diff it, and
+    /// emit a bitrateUpdate event to match the Android plugin's contract.
+    private var bitrateTimer: Timer?
+    private var lastByteCount: Int64 = 0
+
     // MARK: - Plugin methods
 
     @objc override public func requestPermissions(_ call: CAPPluginCall) {
@@ -67,22 +77,22 @@ public class LiveStreamPlugin: CAPPlugin {
             call.reject("streamKey is required")
             return
         }
-        guard let conn = rtmpConnection, let stream = rtmpStream else {
+        guard let conn = rtmpConnection, rtmpStream != nil else {
             call.reject("Call startPreview first")
             return
         }
 
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            // Lock orientation at stream start (matches Android behaviour).
+            // Pin orientation NOW (not in startPreview) so the user could rotate
+            // freely while previewing but the stream can't rotate mid-broadcast.
             self.lockCurrentOrientation()
             self.applyEncoderSettingsForCurrentOrientation()
+            // publish() is deferred — fires from rtmpStatusHandler on connectSuccess.
+            self.pendingStreamKey = streamKey
             conn.connect(rtmpUrl)
-            // Publish happens once connection is live — handled in
-            // rtmpStatusHandler observer. We resolve right after kicking off
-            // the connect; the JS side gets connected/failed via events.
-            stream.publish(streamKey)
             self.isStreaming = true
+            self.startBitrateTimer()
             call.resolve(["success": true])
         }
     }
@@ -147,9 +157,11 @@ public class LiveStreamPlugin: CAPPlugin {
         rtmpConnection = connection
         rtmpStream = stream
 
-        // Listen for RTMP status events and forward to JS as `streamStatus`.
+        // Listen for connection-level events (connect/disconnect) on the connection.
         connection.addEventListener(.rtmpStatus, selector: #selector(rtmpStatusHandler), observer: self)
         connection.addEventListener(.ioError, selector: #selector(rtmpErrorHandler), observer: self)
+        // Stream-level events (publish-start/failed) come through the stream itself.
+        stream.addEventListener(.rtmpStatus, selector: #selector(streamStatusHandler), observer: self)
     }
 
     private func attachPreview() throws {
@@ -204,31 +216,25 @@ public class LiveStreamPlugin: CAPPlugin {
 
     /// Front-camera selfie convention: preview mirrored (user sees themselves
     /// like a mirror), stream un-mirrored (viewers see text correctly).
-    /// HaishinKit's `videoSettings.scalingMode` doesn't control mirror; we
-    /// configure it via the capture connection on each camera attach.
+    /// HaishinKit's MTHKView mirrors the front camera preview by default at the
+    /// view layer; the encoded stream is not mirrored by default. We don't
+    /// override either here.
     private func applyFrontCameraMirror() {
-        guard let stream = rtmpStream else { return }
-        // HaishinKit handles this via the AVCaptureSession's videoOrientation
-        // and isVideoMirrored on the connection. The preview MTHKView mirrors
-        // the front camera by default (matching iOS Camera app behaviour);
-        // the stream does NOT mirror by default — which is what we want.
-        // No-op for now; explicit handling lives in attachCameraAndMic via
-        // the stream's internal connection setup.
-        _ = stream
+        // Intentionally no-op — defaults match the desired behaviour. Kept as
+        // a hook in case a future HaishinKit upgrade changes the defaults.
     }
 
     private func applyEncoderSettingsForCurrentOrientation() {
         guard let stream = rtmpStream else { return }
 
-        let orientation = UIDevice.current.orientation
-        let isLandscape = orientation.isLandscape
+        let isLandscape = currentInterfaceOrientation().isLandscape
 
         // 720x1280 portrait or 1280x720 landscape — same as Android plugin.
-        let width: Int32 = isLandscape ? 1280 : 720
-        let height: Int32 = isLandscape ? 720 : 1280
+        let width: Int = isLandscape ? 1280 : 720
+        let height: Int = isLandscape ? 720 : 1280
 
         var videoSettings = stream.videoSettings
-        videoSettings.videoSize = CGSize(width: Int(width), height: Int(height))
+        videoSettings.videoSize = CGSize(width: width, height: height)
         videoSettings.bitRate = 2_500 * 1000
         videoSettings.maxKeyFrameIntervalDuration = 2
         stream.videoSettings = videoSettings
@@ -239,13 +245,31 @@ public class LiveStreamPlugin: CAPPlugin {
     }
 
     private func lockCurrentOrientation() {
-        // iOS doesn't have a direct "lock orientation" API like Android. The
-        // app's Info.plist supported orientations + the active view controller's
-        // supportedInterfaceOrientations decide what's allowed. The cleanest
-        // pattern is to expose a helper on the AppDelegate that swaps the
-        // allowed mask for the duration of the stream. That setup lives in
-        // AppDelegate.swift (see ios-plugin-source/AppDelegate.snippet.swift).
+        // Set the orientation mask the AppDelegate consults via
+        // supportedInterfaceOrientationsFor. While this mask is non-nil, iOS
+        // refuses to rotate the app away from it. cleanup() clears the mask.
+        let mask: UIInterfaceOrientationMask
+        switch currentInterfaceOrientation() {
+        case .landscapeLeft:        mask = .landscapeLeft
+        case .landscapeRight:       mask = .landscapeRight
+        case .portraitUpsideDown:   mask = .portraitUpsideDown
+        default:                    mask = .portrait
+        }
+        LiveStreamOrientationLock.shared.locked = mask
         orientationLocked = true
+    }
+
+    /// `UIDevice.current.orientation` reports physical device tilt and can be
+    /// `.unknown` / `.faceUp` / `.faceDown` even mid-stream. The interface
+    /// orientation (what the app is actually showing) is the right signal.
+    private func currentInterfaceOrientation() -> UIInterfaceOrientation {
+        if #available(iOS 13.0, *) {
+            if let scene = bridge?.viewController?.view.window?.windowScene {
+                return scene.interfaceOrientation
+            }
+        }
+        // Fallback for iOS 12 / unattached windows.
+        return .portrait
     }
 
     // MARK: - Event handlers
@@ -254,33 +278,91 @@ public class LiveStreamPlugin: CAPPlugin {
         let event = Event.from(notification)
         guard let data: ASObject = event.data as? ASObject,
               let code: String = data["code"] as? String else { return }
-        let payload: [String: Any]
         switch code {
         case RTMPConnection.Code.connectSuccess.rawValue:
-            payload = ["status": "connected"]
+            // RTMP handshake complete — only now is it safe to publish().
+            if let streamKey = pendingStreamKey, let stream = rtmpStream {
+                DispatchQueue.main.async {
+                    stream.publish(streamKey)
+                }
+                pendingStreamKey = nil
+            }
+            notifyListeners("streamStatus", data: ["status": "connected"])
         case RTMPConnection.Code.connectFailed.rawValue,
              RTMPConnection.Code.connectClosed.rawValue:
             isStreaming = false
-            payload = ["status": "disconnected", "reason": code]
+            pendingStreamKey = nil
+            stopBitrateTimer()
+            notifyListeners("streamStatus", data: ["status": "disconnected", "reason": code])
         default:
             return
         }
-        notifyListeners("streamStatus", data: payload)
+    }
+
+    @objc private func streamStatusHandler(_ notification: Notification) {
+        // Surface publish-start / publish-bad-name (auth) so the JS layer can
+        // distinguish "TCP connected but Mux rejected the key" from "all good".
+        let event = Event.from(notification)
+        guard let data: ASObject = event.data as? ASObject,
+              let code: String = data["code"] as? String else { return }
+        switch code {
+        case "NetStream.Publish.Start":
+            notifyListeners("streamStatus", data: ["status": "connected"])
+        case "NetStream.Publish.BadName",
+             "NetStream.Publish.Failed":
+            isStreaming = false
+            stopBitrateTimer()
+            notifyListeners("streamStatus", data: ["status": "authError", "reason": code])
+        default:
+            return
+        }
     }
 
     @objc private func rtmpErrorHandler(_ notification: Notification) {
         isStreaming = false
+        stopBitrateTimer()
         notifyListeners("streamStatus", data: [
             "status": "failed",
             "reason": "RTMP I/O error"
         ])
     }
 
+    // MARK: - Bitrate measurement
+
+    private func startBitrateTimer() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.bitrateTimer?.invalidate()
+            self.lastByteCount = 0
+            self.bitrateTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                guard let self = self, let stream = self.rtmpStream else { return }
+                let total = Int64(stream.info.byteCount.value)
+                let delta = total - self.lastByteCount
+                self.lastByteCount = total
+                // Match Android's units: bits per second.
+                let bitsPerSecond = max(0, delta * 8)
+                self.notifyListeners("bitrateUpdate", data: ["bitrate": bitsPerSecond])
+            }
+        }
+    }
+
+    private func stopBitrateTimer() {
+        DispatchQueue.main.async { [weak self] in
+            self?.bitrateTimer?.invalidate()
+            self?.bitrateTimer = nil
+        }
+    }
+
     // MARK: - Cleanup
 
     private func cleanup() {
+        stopBitrateTimer()
+        pendingStreamKey = nil
+
+        rtmpStream?.removeEventListener(.rtmpStatus, selector: #selector(streamStatusHandler), observer: self)
         rtmpStream?.close()
         rtmpStream = nil
+
         rtmpConnection?.removeEventListener(.rtmpStatus, selector: #selector(rtmpStatusHandler), observer: self)
         rtmpConnection?.removeEventListener(.ioError, selector: #selector(rtmpErrorHandler), observer: self)
         rtmpConnection?.close()
@@ -296,9 +378,13 @@ public class LiveStreamPlugin: CAPPlugin {
             webView.scrollView.backgroundColor = savedWebViewBackground ?? .white
         }
 
+        if orientationLocked {
+            LiveStreamOrientationLock.shared.locked = nil
+            orientationLocked = false
+        }
+
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
 
         isStreaming = false
-        orientationLocked = false
     }
 }
