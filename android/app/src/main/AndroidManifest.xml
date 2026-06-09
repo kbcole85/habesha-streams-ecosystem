@@ -43,9 +43,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
-    <!-- Required for screenshot detection via ContentObserver -->
+    <!-- Required for ContentObserver-based screenshot detection on Android 12 and below.
+         Android 13 cannot detect screenshots without READ_MEDIA_IMAGES, which Google Play
+         policy reserves for gallery/photo apps. Detection silently degrades on Android 13;
+         primary protection (FLAG_SECURE) still works on every version. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- Detect screen capture on Android 14+ -->
+    <!-- Detect screen capture on Android 14+ via the purpose-built ScreenCaptureCallback API -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
 </manifest>

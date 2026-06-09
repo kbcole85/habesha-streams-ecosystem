@@ -73,6 +73,19 @@ public class ScreenProtectionPlugin extends Plugin {
                 return;
             }
 
+            // Android 13 (TIRAMISU, API 33) requires READ_MEDIA_IMAGES to observe
+            // MediaStore image changes, but Google Play policy reserves that
+            // permission for core media apps. On API 33 specifically the observer
+            // would throw SecurityException; return success but mark unsupported
+            // so the JS side can fall back to FLAG_SECURE-only protection.
+            if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) {
+                JSObject result = new JSObject();
+                result.put("started", true);
+                result.put("supported", false);
+                call.resolve(result);
+                return;
+            }
+
             Handler handler = new Handler(Looper.getMainLooper());
             screenshotObserver = new ContentObserver(handler) {
                 @Override
@@ -92,15 +105,29 @@ public class ScreenProtectionPlugin extends Plugin {
                 }
             };
 
-            // Observe external image content changes (screenshots are saved as images)
-            getContext().getContentResolver().registerContentObserver(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                true,
-                screenshotObserver
-            );
+            try {
+                // Android 12 and below: READ_EXTERNAL_STORAGE (maxSdkVersion=32) covers this.
+                // Android 14+: app can observe its own MediaStore activity without the
+                // photo permissions Google's policy restricts.
+                getContext().getContentResolver().registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    screenshotObserver
+                );
+            } catch (SecurityException se) {
+                // Defensive fallback: if a future Android release tightens permissions,
+                // degrade gracefully instead of crashing the app.
+                screenshotObserver = null;
+                JSObject result = new JSObject();
+                result.put("started", true);
+                result.put("supported", false);
+                call.resolve(result);
+                return;
+            }
 
             JSObject result = new JSObject();
             result.put("started", true);
+            result.put("supported", true);
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Failed to start screenshot detection", e);
