@@ -14,3 +14,16 @@ Waiting on: Cloud credits (backend cannot resume without them). Ticket price dec
 - [ ] 8. Per-account live session limit with heartbeat
 - [ ] 9. Receipt/support email, error alerting; owner corrects Stripe business name, statement text, GBP pricing
 - [ ] 10. Publish and connect the real domain
+
+# Roadmap: English, Tigrinya (ትግርኛ) and Amharic (አማርኛ)
+
+Not started: workspace ran out of credits before any app file was changed.
+
+- [ ] 11. Language system with a persistent language selector (navigation, footer, sign-in page)
+- [ ] 12. Ethiopic fonts bundled with the app (Noto Sans/Serif Ethiopic), layout checks on phone and desktop
+- [ ] 13. Translate navigation, viewer, creator and admin screens, event pages, checkout labels, errors and screen-reader labels
+- [ ] 14. Tests for language switching and missing translations; list of translations needing native review (all Tigrinya and Amharic text is unreviewed until a native speaker checks it)
+- [ ] 15. Legal pages: keep English as the binding version, translated notice on top
+- [ ] 16. Note at checkout that the Stripe-hosted payment page is not available in Tigrinya or Amharic
+- [ ] 17. After backend resumes: translation fields for content metadata (video and live event title, descriptions, genre in Tigrinya and Amharic)
+- [ ] 18. After backend resumes: localized app-owned receipts and notifications, using each user's saved language
