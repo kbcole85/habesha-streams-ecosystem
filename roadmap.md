@@ -2,11 +2,11 @@
 
 Full audit: .lovable/plan/production-readiness-audit-london-boxing-live-ppv-2026-12-27.md
 
-Waiting on: Cloud credits (backend cannot resume without them); ticket price and currency from the owner.
+Waiting on: Cloud credits (backend cannot resume without them). Ticket price decided: £10 GBP.
 
 - [ ] 1. Resume backend; re-run database, access-rule and security checks on live data (blocked: Cloud credits)
 - [ ] 2. Lock down subscriptions, profiles subscription fields, live_streams stream key, creator self-signup
-- [ ] 3. Live-event tickets: event record with server-side price, purchase table, 48-hour window (needs price)
+- [ ] 3. Live-event tickets: event record with server-side price, purchase table, 48-hour window, ticket £10 GBP
 - [ ] 4. Stripe webhook pointed at this app; fix retry handling, paid check, refunds, removed API fields
 - [ ] 5. Mux signed playback with short-lived per-viewer tokens for ticket holders only
 - [ ] 6. Mux status webhook instead of per-viewer polling; player auto-retry
