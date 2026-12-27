@@ -40,7 +40,7 @@ export async function logoutIAP(): Promise<void> {
 
 export async function getMonthlyPackage(): Promise<PurchasesPackage | null> {
   if (!isIAPPlatform() || !configured) return null;
-  const { offerings } = await Purchases.getOfferings();
+  const offerings = await Purchases.getOfferings();
   const offering = offerings.all[OFFERING_ID] ?? offerings.current;
   if (!offering) return null;
   return (
